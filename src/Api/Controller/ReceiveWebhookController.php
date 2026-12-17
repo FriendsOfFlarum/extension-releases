@@ -13,6 +13,7 @@ namespace FoF\Releases\Api\Controller;
 
 use Flarum\Foundation\ValidationException;
 use Flarum\Http\RequestUtil;
+use FoF\Releases\Pin\LatestReleasePinner;
 use FoF\Releases\Repository\ReleaseRepository;
 use Illuminate\Support\Arr;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -23,7 +24,8 @@ use Psr\Http\Server\RequestHandlerInterface;
 class ReceiveWebhookController implements RequestHandlerInterface
 {
     public function __construct(
-        protected ReleaseRepository $releases
+        protected ReleaseRepository $releases,
+        protected LatestReleasePinner $pinner
     ) {
     }
 
@@ -41,13 +43,13 @@ class ReceiveWebhookController implements RequestHandlerInterface
         $author = Arr::get($body, 'author');
         $flarumVersion = Arr::get($body, 'flarum_version');
 
-        if (!$discussionId || !$changelog || !$tagName) {
+        if (!$discussionId || !$tagName) {
             throw new ValidationException([
-                'message' => 'Missing required fields: discussion_id, changelog, or tag_name.'
+                'message' => 'Missing required fields: discussion_id or tag_name.'
             ]);
         }
 
-        $result = $this->releases->createReleasePost(
+        $post = $this->releases->createReleasePost(
             $actor,
             (int) $discussionId,
             $changelog,
@@ -58,10 +60,12 @@ class ReceiveWebhookController implements RequestHandlerInterface
             $request
         );
 
+        $this->pinner->sync($actor, $post->discussion, $request);
+
         return new JsonResponse([
             'success' => true,
-            'post_id' => $result['id'],
-            'post_number' => $result['number'],
-        ], 201);
+            'post_id' => $post->id,
+            'post_number' => $post->number,
+        ], $post->wasRecentlyCreated ? 201 : 200);
     }
 }

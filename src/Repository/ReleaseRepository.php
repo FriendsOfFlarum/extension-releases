@@ -10,10 +10,15 @@ use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\User\User;
 use Flarum\User\UserRepository;
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Support\Collection;
 use Psr\Http\Message\ServerRequestInterface;
+use s9e\TextFormatter\Unparser;
 
 class ReleaseRepository
 {
+    protected const HEADING = '## 🚀 New Release: ';
+    protected const NOTES_SEPARATOR = "\n----\n";
+
     /** @var array<string, string>|null */
     protected ?array $mappingsCache = null;
 
@@ -33,15 +38,20 @@ class ReleaseRepository
      * UnapproveNewContent listener never runs—it only listens to the Saving event
      * dispatched by the JSON:API PostResource, not by direct model saves.
      *
-     * @return array{id: int, number: int}
+     * A release the user already posted is returned as is, so a webhook can be re-run.
+     * Check wasRecentlyCreated to tell the two apart.
      */
-    public function createReleasePost(User $user, int $discussionId, ?string $changelog, string $tagName, ?string $releaseUrl, ?string $author, ?string $flarumVersion, ServerRequestInterface $request): array
+    public function createReleasePost(User $user, int $discussionId, ?string $changelog, string $tagName, ?string $releaseUrl, ?string $author, ?string $flarumVersion, ServerRequestInterface $request): CommentPost
     {
         $discussion = Discussion::query()
             ->whereVisibleTo($user)
             ->findOrFail($discussionId);
 
         $user->assertCan('reply', $discussion);
+
+        if ($existing = $this->findReleasePost($user, $discussion, $tagName, $releaseUrl ?? '')) {
+            return $existing;
+        }
 
         $content = $this->formatReleaseContent($changelog, $tagName, $releaseUrl ?? '', $author ?? '', $flarumVersion ?? '');
         $ipAddress = $request->getAttribute('ipAddress') ?? '127.0.0.1';
@@ -68,15 +78,67 @@ class ReleaseRepository
             $this->events->dispatch($event);
         }
 
-        return [
-            'id' => $post->id,
-            'number' => $post->number,
-        ];
+        return $post;
+    }
+
+    /**
+     * The user's visible release posts in the discussion, leaving out the first post.
+     *
+     * @return Collection<int, CommentPost>
+     */
+    public function releasePosts(User $user, Discussion $discussion): Collection
+    {
+        return CommentPost::query()
+            ->whereVisibleTo($user)
+            ->where('discussion_id', $discussion->id)
+            ->where('user_id', $user->id)
+            ->where('type', CommentPost::$type)
+            ->whereNull('hidden_at')
+            ->where('content', 'like', '%New Release: %')
+            ->orderBy('number')
+            ->get()
+            // is_approved exists only with flarum/approval.
+            ->filter(fn (CommentPost $post) => $post->id !== $discussion->first_post_id
+                && $post->getAttribute('is_approved') !== false
+                && $this->tagNameOf($post) !== null)
+            ->values();
+    }
+
+    public function tagNameOf(CommentPost $post): ?string
+    {
+        return preg_match('/\A'.preg_quote(self::HEADING, '/').'(.+)$/mu', $this->metadataOf($post), $matches)
+            ? trim($matches[1])
+            : null;
+    }
+
+    protected function releaseUrlOf(CommentPost $post): string
+    {
+        return preg_match('/^\*\*Release URL:\*\* (.+)$/mu', $this->metadataOf($post), $matches)
+            ? trim($matches[1])
+            : '';
+    }
+
+    /**
+     * The post's source above its release notes, which can quote anything.
+     */
+    protected function metadataOf(CommentPost $post): string
+    {
+        // Not $post->content: flarum/mentions would query the mentioned users for every post.
+        return explode(self::NOTES_SEPARATOR, Unparser::unparse((string) $post->parsed_content), 2)[0];
+    }
+
+    protected function findReleasePost(User $user, Discussion $discussion, string $tagName, string $releaseUrl): ?CommentPost
+    {
+        // The URL too, as two packages can share a discussion and a version number.
+        return $this->releasePosts($user, $discussion)->first(
+            fn (CommentPost $post) => $this->tagNameOf($post) === trim($tagName)
+                && $this->releaseUrlOf($post) === trim($releaseUrl)
+        );
     }
 
     protected function formatReleaseContent(?string $changelog, string $tagName, string $releaseUrl, string $author, string $flarumVersion = ''): string
     {
-        $content = "## 🚀 New Release: {$tagName}\n\n";
+        $content = self::HEADING."{$tagName}\n\n";
         if ($flarumVersion !== '') {
             $content .= "_" . $this->resolveFlarumCompatibilityLabel($flarumVersion) . "_\n\n";
         }
@@ -90,9 +152,11 @@ class ReleaseRepository
             $content .= "**Release URL:** {$releaseUrl}\n";
         }
 
-        if ($changelog) {
-            $content .= "\n----\n\n";
-            $content .= $this->replacePlatformUsernamesInContent($this->cleanChangelog($changelog));
+        $notes = $this->cleanChangelog($changelog ?? '');
+
+        if (trim($notes) !== '') {
+            $content .= self::NOTES_SEPARATOR."\n";
+            $content .= $this->replacePlatformUsernamesInContent($notes);
         }
 
         return $content;
@@ -156,8 +220,8 @@ class ReleaseRepository
                 continue;
             }
             $quoted = preg_quote($platform, '/');
-            // Match @username (consume the @) or bare username when not already part of a mention or URL path
-            $pattern = '/@' . $quoted . '\b|(?<![@\w\/])' . $quoted . '\b/ui';
+            // Left alone: URLs, longer names, email addresses, domains and references such as username/repo#12
+            $pattern = '/https?:\/\/\S+(*SKIP)(*FAIL)|(?<![@\w\/.-])@?' . $quoted . '(?![\w@-]|[\/.][\w.-])/ui';
             $content = preg_replace($pattern, $mention, $content);
         }
 

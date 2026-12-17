@@ -11,6 +11,7 @@ A [Flarum](https://flarum.org) 2.0 extension that automatically posts release no
 - ✅ Full test coverage (unit and integration tests)
 - 🔧 Support for both GitHub Actions and GitLab CI/CD
 - ✅ Auto-approves posts when flarum/approval is enabled
+- 📌 Keeps the latest release pinned when [fof/pinned-posts](https://github.com/FriendsOfFlarum/pinned-posts) is enabled
 
 ## Installation
 
@@ -133,6 +134,14 @@ That's it! The pipeline will automatically:
 
 **Note:** Like GitHub, standard GitLab webhooks require middleware. Use GitLab CI/CD for direct integration.
 
+## Pinning the latest release
+
+With [fof/pinned-posts](https://github.com/FriendsOfFlarum/pinned-posts) enabled, give the posting user its **Pin posts** permission. After each release, the user's highest version in the discussion is pinned and their pin on the previous one is removed:
+
+- A stable version always beats a pre-release, and a late patch for an older version doesn't replace a newer one.
+- Only the posting user's own release posts are pinned, and only pins they made are removed.
+- Without the permission, releases are posted but not pinned. If pinning fails (for example, the discussion is at its pin limit), the release is still posted and the error is logged.
+
 ## API Reference
 
 ### Webhook Endpoint
@@ -160,14 +169,14 @@ Authorization: Token YOUR_FLARUM_EXTENSION_UPDATES_API_TOKEN
 | Field | Required | Description |
 |-------|----------|-------------|
 | `discussion_id` | Yes | Discussion ID to post to |
-| `changelog` | Yes | Release notes/changelog (Markdown supported) |
+| `changelog` | No | Release notes/changelog (Markdown supported) |
 | `tag_name` | Yes | Version tag (e.g., v1.0.0) |
 | `release_url` | No | URL to the release page |
 | `author` | No | GitHub/GitLab username of release author |
 
 **Responses:**
 
-- `201 Created` - Post created successfully
+- `201 Created` - Post created successfully (`200 OK`, with the same body, if this user already posted the release)
   ```json
   {
     "success": true,
@@ -178,7 +187,7 @@ Authorization: Token YOUR_FLARUM_EXTENSION_UPDATES_API_TOKEN
 
 - `403 Forbidden` - Not authenticated or lacks permission
 - `404 Not Found` - Discussion not found
-- `422 Unprocessable Entity` - Missing required fields (discussion_id, changelog, or tag_name)
+- `422 Unprocessable Entity` - Missing required fields (discussion_id or tag_name)
 
 ## Post Format
 
@@ -195,7 +204,7 @@ Release posts use this structure:
 {changelog}
 ```
 
-Optional fields (author, release_url) are omitted when not provided.
+Optional fields (author, release_url, changelog) are omitted when not provided.
 
 ## Testing
 

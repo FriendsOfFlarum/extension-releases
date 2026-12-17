@@ -41,7 +41,8 @@
             },
             "optional-dependencies": [
                 "flarum/approval",
-                "flarum/tags"
+                "flarum/tags",
+                "fof/pinned-posts"
             ]
         },
         "flarum-cli": {
@@ -92,6 +93,8 @@
         "mockery/mockery": "^1.6",
         "flarum/tags": "*",
         "flarum/approval": "*",
-        "flarum/mentions": "*"
+        "flarum/markdown": "*",
+        "flarum/mentions": "*",
+        "fof/pinned-posts": "*"
     }
 }
