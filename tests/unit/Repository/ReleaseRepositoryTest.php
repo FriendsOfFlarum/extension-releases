@@ -11,9 +11,11 @@
 
 namespace FoF\Releases\Tests\Unit\Repository;
 
+use Flarum\Testing\unit\TestCase;
 use FoF\Releases\Repository\ReleaseRepository;
 use Illuminate\Database\Eloquent\Collection;
-use PHPUnit\Framework\TestCase;
+use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class ReleaseRepositoryTest extends TestCase
 {
@@ -34,15 +36,10 @@ class ReleaseRepositoryTest extends TestCase
      */
     private function mockUsersReturning(array $userObjects): \Flarum\User\UserRepository
     {
-        // whereIn() is proxied via __call on Eloquent Builder, so it must be added via addMethods().
-        // get() is a real declared method, so it is mocked via onlyMethods() (the default path).
-        $queryBuilder = $this->getMockBuilder(\Illuminate\Database\Eloquent\Builder::class)
-            ->disableOriginalConstructor()
-            ->onlyMethods(['get'])
-            ->addMethods(['whereIn'])
-            ->getMock();
-        $queryBuilder->method('whereIn')->willReturnSelf();
-        $queryBuilder->method('get')->willReturn(new Collection($userObjects));
+        // whereIn() is proxied via __call on the Eloquent Builder, which PHPUnit can't mock.
+        $queryBuilder = Mockery::mock(\Illuminate\Database\Eloquent\Builder::class);
+        $queryBuilder->shouldReceive('whereIn')->andReturnSelf();
+        $queryBuilder->shouldReceive('get')->andReturn(new Collection($userObjects));
 
         $users = $this->createMock(\Flarum\User\UserRepository::class);
         $users->method('query')->willReturn($queryBuilder);
@@ -64,7 +61,6 @@ class ReleaseRepositoryTest extends TestCase
 
         $reflection = new \ReflectionClass($repository);
         $method = $reflection->getMethod('formatReleaseContent');
-        $method->setAccessible(true);
 
         $result = $method->invoke(
             $repository,
@@ -95,7 +91,6 @@ class ReleaseRepositoryTest extends TestCase
 
         $reflection = new \ReflectionClass($repository);
         $method = $reflection->getMethod('formatReleaseContent');
-        $method->setAccessible(true);
 
         $result = $method->invoke(
             $repository,
@@ -133,7 +128,6 @@ class ReleaseRepositoryTest extends TestCase
 
         $reflection = new \ReflectionClass($repository);
         $method = $reflection->getMethod('formatReleaseContent');
-        $method->setAccessible(true);
 
         $result = $method->invoke(
             $repository,
@@ -146,5 +140,40 @@ class ReleaseRepositoryTest extends TestCase
         $this->assertStringContainsString('**Released by:** @"IanM"#1', $result);
         $this->assertStringContainsString('Thanks to @"IanM"#1 for the fix', $result);
         $this->assertStringContainsString('Also @"IanM"#1 contributed.', $result);
+    }
+
+    #[DataProvider('contentWithUsernames')]
+    public function test_usernames_are_replaced_only_where_they_name_the_user(string $content, string $expected): void
+    {
+        $settings = $this->createMock(\Flarum\Settings\SettingsRepositoryInterface::class);
+        $settings->method('get')->willReturn(json_encode([['platform' => 'imorland', 'forum' => 'ianm']]));
+
+        $repository = new ReleaseRepository(
+            $this->createMock(\Flarum\Extension\ExtensionManager::class),
+            $settings,
+            $this->mockUsersReturning([(object) ['id' => 1, 'username' => 'ianm', 'display_name' => 'IanM']]),
+            $this->createMock(\Illuminate\Contracts\Events\Dispatcher::class)
+        );
+
+        $method = new \ReflectionMethod($repository, 'replacePlatformUsernamesInContent');
+
+        $this->assertSame($expected, $method->invoke($repository, $content));
+    }
+
+    public static function contentWithUsernames(): array
+    {
+        return [
+            'mention'              => ['by @imorland in #1', 'by @"IanM"#1 in #1'],
+            'bare'                 => ['thanks imorland.', 'thanks @"IanM"#1.'],
+            'repository reference' => ['port of imorland/gravatar#12', 'port of imorland/gravatar#12'],
+            'mentioned repository' => ['see @imorland/gravatar', 'see @imorland/gravatar'],
+            'dotted repository'    => ['see imorland/.github#3', 'see imorland/.github#3'],
+            'email address'        => ['<imorland@example.com>', '<imorland@example.com>'],
+            'domain'               => ['imorland.github.io', 'imorland.github.io'],
+            'compare url'          => ['https://github.com/o/r/compare/2.x...imorland:fix by imorland', 'https://github.com/o/r/compare/2.x...imorland:fix by @"IanM"#1'],
+            'url'                  => ['https://github.com/imorland/gravatar', 'https://github.com/imorland/gravatar'],
+            'profile url'          => ['https://github.com/imorland', 'https://github.com/imorland'],
+            'longer names'         => ['@imorland-bot and not-imorland', '@imorland-bot and not-imorland'],
+        ];
     }
 }

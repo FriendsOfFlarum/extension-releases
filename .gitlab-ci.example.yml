@@ -75,6 +75,8 @@ notify-flarum-on-release:
       # Check response
       if [ "$HTTP_CODE" -eq 201 ]; then
         echo "✓ Successfully posted release notification to Flarum"
+      elif [ "$HTTP_CODE" -eq 200 ]; then
+        echo "✓ This release was already posted to Flarum"
       else
         echo "✗ Failed to post release notification to Flarum (HTTP $HTTP_CODE)"
         echo ""

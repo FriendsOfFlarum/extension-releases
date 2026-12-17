@@ -30,7 +30,7 @@ curl -X POST https://your-flarum-site.com/api/fof/releases/webhook \
 }
 ```
 
-**Error (422 Unprocessable Entity):** Missing required fields (discussion_id, changelog, or tag_name)
+**Error (422 Unprocessable Entity):** Missing required fields (discussion_id or tag_name)
 
 **Error (403 Forbidden):** Not authenticated or lacks permission
 
