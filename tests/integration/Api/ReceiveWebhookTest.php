@@ -181,6 +181,7 @@ class ReceiveWebhookTest extends TestCase
                     'tag_name' => 'v2.5.0',
                     'release_url' => 'https://github.com/fof/example/releases/tag/v2.5.0',
                     'author' => 'johndoe',
+                    'flarum_version' => '^2.1',
                 ],
             ])
         );
@@ -191,6 +192,7 @@ class ReceiveWebhookTest extends TestCase
         $post = \Flarum\Post\Post::find($body['post_id']);
 
         $this->assertStringContainsString('v2.5.0', $post->content);
+        $this->assertStringContainsString('**Requires Flarum:** 2.1 or later', $post->content);
         $this->assertStringContainsString('Fixed bug #123', $post->content);
         $this->assertStringContainsString('Added new feature', $post->content);
     }

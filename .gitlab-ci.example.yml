@@ -62,7 +62,8 @@ notify-flarum-on-release:
           \"changelog\": $(echo "${TAG_MESSAGE}" | jq -R -s .),
           \"tag_name\": \"${CI_COMMIT_TAG}\",
           \"release_url\": \"${CI_PROJECT_URL}/-/releases/${CI_COMMIT_TAG}\",
-          \"author\": \"${GITLAB_USER_LOGIN}\"
+          \"author\": \"${GITLAB_USER_LOGIN}\",
+          \"flarum_version\": $(jq -c '.require["flarum/core"] // ""' composer.json)
         }")
 
       # Extract status code
