@@ -162,7 +162,8 @@ Authorization: Token YOUR_FLARUM_EXTENSION_UPDATES_API_TOKEN
   "changelog": "## What's Changed\n\n- Fixed bug #42\n- Added new feature",
   "tag_name": "v1.0.0",
   "release_url": "https://github.com/owner/repo/releases/tag/v1.0.0",
-  "author": "octocat"
+  "author": "octocat",
+  "flarum_version": "^2.0"
 }
 ```
 
@@ -173,6 +174,7 @@ Authorization: Token YOUR_FLARUM_EXTENSION_UPDATES_API_TOKEN
 | `tag_name` | Yes | Version tag (e.g., v1.0.0) |
 | `release_url` | No | URL to the release page |
 | `author` | No | GitHub/GitLab username of release author |
+| `flarum_version` | No | The extension's `flarum/core` constraint (e.g. `^2.1`), shown as the minimum Flarum version required |
 
 **Responses:**
 
@@ -196,15 +198,18 @@ Release posts use this structure:
 ```
 ## 🚀 New Release: {tag_name}
 
-**Author:** {author}
+**Requires Flarum:** {minimum version} or later
+**Released by:** {author}
 **Release URL:** {release_url}
 
-### Changelog
+----
 
 {changelog}
 ```
 
-Optional fields (author, release_url, changelog) are omitted when not provided.
+The required version is the lowest one the `flarum/core` constraint allows: `^2.1` shows "2.1 or later", `^2.0.3` shows "2.0.3 or later", and `^1.8 || ^2.0` shows "1.8 or later on 1.x, 2.0 or later on 2.x". The line is left out when the constraint has no clear minimum, such as `*`.
+
+Optional fields (flarum_version, author, release_url, changelog) are omitted when not provided.
 
 ## Testing
 

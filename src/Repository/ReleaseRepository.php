@@ -9,6 +9,7 @@ use Flarum\Post\CommentPost;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\User\User;
 use Flarum\User\UserRepository;
+use FoF\Releases\CoreRequirement;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\Collection;
 use Psr\Http\Message\ServerRequestInterface;
@@ -139,8 +140,9 @@ class ReleaseRepository
     protected function formatReleaseContent(?string $changelog, string $tagName, string $releaseUrl, string $author, string $flarumVersion = ''): string
     {
         $content = self::HEADING."{$tagName}\n\n";
-        if ($flarumVersion !== '') {
-            $content .= "_" . $this->resolveFlarumCompatibilityLabel($flarumVersion) . "_\n\n";
+
+        if ($requirement = CoreRequirement::label($flarumVersion)) {
+            $content .= "**Requires Flarum:** {$requirement}\n";
         }
 
         if ($author !== '') {
@@ -160,25 +162,6 @@ class ReleaseRepository
         }
 
         return $content;
-    }
-
-    protected function resolveFlarumCompatibilityLabel(string $constraint): string
-    {
-        // Extract all version numbers from the constraint string
-        preg_match_all('/\d+\.\d+/', $constraint, $matches);
-
-        if (empty($matches[0])) {
-            return $constraint;
-        }
-
-        $majors = array_unique(array_map(fn (string $v) => (int) explode('.', $v)[0], $matches[0]));
-
-        if (count($majors) === 1) {
-            return "Targets Flarum " . reset($majors) . ".x";
-        }
-
-        // Multiple distinct major versions — show the raw constraint
-        return $constraint;
     }
 
     protected function cleanChangelog(string $changelog): string

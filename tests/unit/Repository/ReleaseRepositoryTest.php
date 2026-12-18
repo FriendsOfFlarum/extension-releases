@@ -106,6 +106,41 @@ class ReleaseRepositoryTest extends TestCase
         $this->assertStringNotContainsString('**Release URL:**', $result);
     }
 
+    public function test_format_release_content_states_the_required_flarum_version(): void
+    {
+        $result = $this->formatWithFlarumVersion('^2.1');
+
+        $this->assertStringContainsString("**Requires Flarum:** 2.1 or later\n**Released by:** testuser\n", $result);
+    }
+
+    public function test_format_release_content_leaves_out_a_requirement_without_minimum(): void
+    {
+        $this->assertStringNotContainsString('Requires Flarum', $this->formatWithFlarumVersion('*'));
+        $this->assertStringNotContainsString('Requires Flarum', $this->formatWithFlarumVersion(''));
+    }
+
+    private function formatWithFlarumVersion(string $flarumVersion): string
+    {
+        $settings = $this->createStub(\Flarum\Settings\SettingsRepositoryInterface::class);
+        $settings->method('get')->willReturn(null);
+
+        $repository = new ReleaseRepository(
+            $this->createStub(\Flarum\Extension\ExtensionManager::class),
+            $settings,
+            $this->mockUsersEmpty(),
+            $this->createStub(\Illuminate\Contracts\Events\Dispatcher::class)
+        );
+
+        return (new \ReflectionMethod($repository, 'formatReleaseContent'))->invoke(
+            $repository,
+            'Changelog',
+            'v1.0.0',
+            'https://github.com/test/repo/releases/tag/v1.0.0',
+            'testuser',
+            $flarumVersion
+        );
+    }
+
     public function test_username_mapping_replaces_in_author_and_content(): void
     {
         $settings = $this->createMock(\Flarum\Settings\SettingsRepositoryInterface::class);
