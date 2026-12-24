@@ -5,6 +5,7 @@ namespace FoF\Releases\Repository;
 use Carbon\Carbon;
 use Flarum\Discussion\Discussion;
 use Flarum\Extension\ExtensionManager;
+use Flarum\Http\RequestUtil;
 use Flarum\Post\CommentPost;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\User\User;
@@ -63,6 +64,7 @@ class ReleaseRepository
         $post->ip_address = $ipAddress;
         $post->created_at = Carbon::now();
         $post->setContentAttribute($content, $user);
+        $this->recordSource($post, $request);
 
         if ($this->extensions->isEnabled('flarum-approval')) {
             $post->is_approved = true;
@@ -80,6 +82,17 @@ class ReleaseRepository
         }
 
         return $post;
+    }
+
+    /**
+     * Record how the post reached the forum, as core's PostResource does for the posts it creates.
+     */
+    protected function recordSource(CommentPost $post, ServerRequestInterface $request): void
+    {
+        if ($source = RequestUtil::getPostSource($request)) {
+            $post->created_via = $source->key;
+            $post->created_via_name = $source->storedName();
+        }
     }
 
     /**
