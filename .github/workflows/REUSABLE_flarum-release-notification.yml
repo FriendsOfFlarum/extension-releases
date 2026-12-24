@@ -119,7 +119,8 @@ jobs:
             --arg flarum_version '${{ steps.flarum.outputs.flarum_version }}' \
             '{discussion_id: ($discussion_id | tonumber), changelog: $changelog, tag_name: $tag_name, release_url: $release_url, author: $author, flarum_version: $flarum_version}')
 
-          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST ${{ steps.flarum.outputs.flarum_url }}/api/fof/releases/webhook \
+          # Retries a 429: the forum makes a user wait a few seconds between posts.
+          RESPONSE=$(curl -s --retry 5 --retry-delay 11 -w "\n%{http_code}" -X POST ${{ steps.flarum.outputs.flarum_url }}/api/fof/releases/webhook \
             -H "Content-Type: application/json" \
             -H "Authorization: Token ${{ secrets.flarum_api_token }}" \
             -d "$BODY")
@@ -150,4 +151,5 @@ jobs:
           echo "  - composer.json has 'support.forum' field with valid Flarum discussion URL"
           echo "  - The discussion exists and is not deleted"
           echo "  - The API token user has permission to post in the discussion"
+          echo "  - HTTP 429: give the API token user \"Reply multiple times without waiting\", or use an API key"
           echo "  - The FoF Extension Releases extension is installed and enabled"

@@ -141,6 +141,16 @@ class ReleaseRepository
         return explode(self::NOTES_SEPARATOR, Unparser::unparse((string) $post->parsed_content), 2)[0];
     }
 
+    /**
+     * The release post the user already made for this release, if the discussion is visible to them.
+     */
+    public function existingReleasePost(User $user, int $discussionId, string $tagName, ?string $releaseUrl): ?CommentPost
+    {
+        $discussion = Discussion::query()->whereVisibleTo($user)->find($discussionId);
+
+        return $discussion ? $this->findReleasePost($user, $discussion, $tagName, $releaseUrl ?? '') : null;
+    }
+
     protected function findReleasePost(User $user, Discussion $discussion, string $tagName, string $releaseUrl): ?CommentPost
     {
         // The URL too, as two packages can share a discussion and a version number.

@@ -12,6 +12,7 @@
 namespace FoF\Releases\Tests\Integration\Api;
 
 use Carbon\Carbon;
+use Flarum\Extend;
 use Flarum\Testing\integration\RetrievesAuthorizedUsers;
 use Flarum\Testing\integration\TestCase;
 use PHPUnit\Framework\Attributes\Test;
@@ -64,6 +65,29 @@ class ThrottleWebhookTest extends TestCase
         ]);
 
         $this->assertEquals(429, $this->send($this->release('v1.0.0', 'Token release-bot-token'))->getStatusCode());
+    }
+
+    #[Test]
+    public function sending_the_same_release_again_returns_the_post_instead_of_throttling(): void
+    {
+        $first = $this->send($this->release('v1.0.0', 'Token release-bot-token'));
+        $again = $this->send($this->release('v1.0.0', 'Token release-bot-token'));
+
+        $this->assertEquals(201, $first->getStatusCode());
+        $this->assertEquals(200, $again->getStatusCode());
+        $this->assertSame(
+            json_decode($first->getBody()->getContents(), true)['post_id'],
+            json_decode($again->getBody()->getContents(), true)['post_id']
+        );
+    }
+
+    #[Test]
+    public function a_forum_without_the_post_timeout_does_not_throttle_the_webhook(): void
+    {
+        $this->extend((new Extend\ThrottleApi())->remove('postTimeout'));
+
+        $this->assertEquals(201, $this->send($this->release('v1.0.0', 'Token release-bot-token'))->getStatusCode());
+        $this->assertEquals(201, $this->send($this->release('v1.0.1', 'Token release-bot-token'))->getStatusCode());
     }
 
     #[Test]

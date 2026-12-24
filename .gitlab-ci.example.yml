@@ -53,8 +53,9 @@ notify-flarum-on-release:
       # Get release description from git tag
       TAG_MESSAGE=$(git tag -l --format='%(contents)' $CI_COMMIT_TAG)
 
-      # Send webhook to Flarum (use Authorization header for API token)
-      RESPONSE=$(curl -s -w "\n%{http_code}" -X POST ${FLARUM_URL}/api/fof/releases/webhook \
+      # Send webhook to Flarum (use Authorization header for API token).
+      # Retries a 429: the forum makes a user wait a few seconds between posts.
+      RESPONSE=$(curl -s --retry 5 --retry-delay 11 -w "\n%{http_code}" -X POST ${FLARUM_URL}/api/fof/releases/webhook \
         -H "Content-Type: application/json" \
         -H "Authorization: Token ${FLARUM_EXTENSION_UPDATES_API_TOKEN}" \
         -d "{

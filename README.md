@@ -33,7 +33,7 @@ You need an API token for the user who will post the release notifications:
 **Prerequisites:**
 - The user must have the **"Create access token"** permission (found in **Permissions** → **Moderate** section)
 - The user must have the **"Publish release updates via webhook"** permission (found in **Permissions** → **Start Discussions** section)
-- To publish several releases within a few seconds of each other, also give the user **"Reply multiple times without waiting"** (found in **Permissions** → **Moderate** section). Without it, the webhook answers `429 Too Many Requests` when the user posted in the last 10 seconds, as Flarum does for replies. Requests made with an API key are not limited.
+- To publish several releases within a few seconds of each other, also give the user **"Reply multiple times without waiting"** (found in **Permissions** → **Moderate** section). Without it, the webhook answers `429 Too Many Requests` when the user posted or edited a post in the last 10 seconds, as Flarum does for replies; the workflows below retry it. Sending a release that was already posted is never limited, and neither are requests made with an API key.
 
 **Generate Token:**
 
@@ -191,7 +191,7 @@ Authorization: Token YOUR_FLARUM_EXTENSION_UPDATES_API_TOKEN
 
 - `403 Forbidden` - Not authenticated or lacks permission
 - `404 Not Found` - Discussion not found
-- `429 Too Many Requests` - The user posted in the last few seconds and lacks "Reply multiple times without waiting"
+- `429 Too Many Requests` - The user posted or edited a post in the last few seconds and lacks "Reply multiple times without waiting"
 - `422 Unprocessable Entity` - Missing required fields (discussion_id or tag_name)
 
 ## Post Format
