@@ -190,7 +190,7 @@ class ReleaseRepository
 
     /**
      * Replace platform usernames in content with forum mentions.
-     * Uses Flarum's @"displayname"#id format so mentions resolve correctly.
+     * Uses Flarum's @"name"#id format so mentions resolve correctly.
      */
     protected function replacePlatformUsernamesInContent(string $content): string
     {
@@ -202,26 +202,30 @@ class ReleaseRepository
         // Pre-fetch all mapped forum usernames in a single query
         $this->primeMentionCache(array_values($mappings));
 
-        // Replace longer usernames first to avoid partial matches (e.g. "im" inside "imorland")
-        uksort($mappings, fn (string $a, string $b) => strlen($b) <=> strlen($a));
-
+        /** @var array<string, string> $mentions lowercased platform username => mention */
+        $mentions = [];
         foreach ($mappings as $platform => $forum) {
             $platform = trim($platform);
-            $forum = trim($forum);
-            if ($platform === '' || $forum === '') {
-                continue;
+            $mention = $this->mentionCache[trim($forum)] ?? null;
+            if ($platform !== '' && $mention !== null) {
+                $mentions[mb_strtolower($platform)] ??= $mention;
             }
-            $mention = $this->mentionCache[$forum] ?? null;
-            if ($mention === null) {
-                continue;
-            }
-            $quoted = preg_quote($platform, '/');
-            // Left alone: URLs, longer names, email addresses, domains and references such as username/repo#12
-            $pattern = '/https?:\/\/\S+(*SKIP)(*FAIL)|(?<![@\w\/.-])@?' . $quoted . '(?![\w@-]|[\/.][\w.-])/ui';
-            $content = preg_replace_callback($pattern, fn () => $mention, $content);
         }
 
-        return $content;
+        if (empty($mentions)) {
+            return $content;
+        }
+
+        // Longer names first, so "im" doesn't match inside "imorland". One pass, so the
+        // mentions it inserts are never searched again.
+        $names = array_keys($mentions);
+        usort($names, fn (string $a, string $b) => strlen($b) <=> strlen($a));
+        $alternation = implode('|', array_map(fn (string $name) => preg_quote($name, '/'), $names));
+
+        // Left alone: URLs, longer names, email addresses, domains and references such as username/repo#12
+        $pattern = '/https?:\/\/\S+(*SKIP)(*FAIL)|(?<![@\w\/.-])@?(' . $alternation . ')(?![\w@-]|[\/.][\w.-])/ui';
+
+        return preg_replace_callback($pattern, fn (array $match) => $mentions[mb_strtolower($match[1])], $content);
     }
 
     /**
@@ -241,7 +245,9 @@ class ReleaseRepository
         $users = $this->users->query()->whereIn('username', $uncached)->get();
 
         foreach ($users as $user) {
-            $this->mentionCache[$user->username] = '@"' . $this->cleanDisplayName($user->display_name ?? $user->username) . '"#' . $user->id;
+            // The username, not the display name: flarum/mentions shows the user's display name
+            // in its place, and a username cannot contain anything that would end the mention.
+            $this->mentionCache[$user->username] = '@"' . $user->username . '"#' . $user->id;
         }
 
         // Mark not-found usernames as null so we don't query again
@@ -253,16 +259,7 @@ class ReleaseRepository
     }
 
     /**
-     * Make a display name safe inside @"…"#id, as flarum/mentions does: the mention
-     * ends at the first `"#` followed by an ID, and cannot span lines.
-     */
-    protected function cleanDisplayName(string $displayName): string
-    {
-        return preg_replace(['/[\r\n\x{2028}\x{2029}]+/u', '/"#[a-z]{0,3}[0-9]+/'], [' ', '_'], $displayName);
-    }
-
-    /**
-     * Format a forum username as a Flarum user mention (@"displayname"#id).
+     * Format a forum username as a Flarum user mention (@"username"#id).
      * Returns null if the user is not found.
      */
     protected function formatUserMention(string $forumUsername): ?string
@@ -307,7 +304,7 @@ class ReleaseRepository
 
     /**
      * Resolve the author to a forum mention if a mapping exists.
-     * Uses Flarum's @"displayname"#id format so mentions resolve correctly.
+     * Uses Flarum's @"name"#id format so mentions resolve correctly.
      */
     protected function resolveAuthorMention(string $platformUsername): string
     {
