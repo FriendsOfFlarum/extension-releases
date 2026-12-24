@@ -12,10 +12,12 @@
 namespace FoF\Releases\Tests\Integration\Api;
 
 use Carbon\Carbon;
+use Flarum\Post\Post;
 use Flarum\Testing\integration\RetrievesAuthorizedUsers;
 use Flarum\Testing\integration\TestCase;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
+use Psr\Http\Message\ServerRequestInterface;
 
 class ReceiveWebhookTest extends TestCase
 {
@@ -146,6 +148,72 @@ class ReceiveWebhookTest extends TestCase
         $this->assertArrayHasKey('post_number', $body);
 
         $this->assertNotNull(\Flarum\Post\Post::find($body['post_id']));
+    }
+
+    #[Test]
+    public function webhook_records_the_api_source_for_an_access_token(): void
+    {
+        $this->database()->table('access_tokens')->insert([
+            'token' => 'release-bot-token',
+            'user_id' => 2,
+            'type' => 'developer',
+            'created_at' => Carbon::now(),
+            'last_activity_at' => Carbon::now(),
+        ]);
+
+        $post = $this->sendRelease(
+            $this->releaseRequest()->withHeader('Authorization', 'Token release-bot-token')
+        );
+
+        $this->assertSame('api', $post->created_via);
+        $this->assertNull($post->created_via_name);
+    }
+
+    #[Test]
+    public function webhook_records_no_source_for_a_forum_session(): void
+    {
+        $post = $this->sendRelease($this->releaseRequest(['authenticatedAs' => 2]));
+
+        $this->assertNull($post->created_via);
+        $this->assertNull($post->created_via_name);
+    }
+
+    #[Test]
+    public function webhook_records_the_api_source_for_an_api_key(): void
+    {
+        $this->database()->table('api_keys')->insert([
+            'key' => 'release-bot-key',
+            'user_id' => 2,
+            'created_at' => Carbon::now(),
+        ]);
+
+        $post = $this->sendRelease(
+            $this->releaseRequest()->withHeader('Authorization', 'Token release-bot-key')
+        );
+
+        $this->assertSame('api', $post->created_via);
+    }
+
+    private function releaseRequest(array $options = []): ServerRequestInterface
+    {
+        return $this->request('POST', '/api/fof/releases/webhook', $options + [
+            'json' => [
+                'discussion_id' => 1,
+                'changelog' => 'Test changelog content',
+                'tag_name' => 'v1.0.0',
+            ],
+        ]);
+    }
+
+    private function sendRelease(ServerRequestInterface $request): Post
+    {
+        $response = $this->send($request);
+
+        $this->assertEquals(201, $response->getStatusCode());
+
+        $body = json_decode($response->getBody()->getContents(), true);
+
+        return Post::findOrFail($body['post_id']);
     }
 
     #[Test]

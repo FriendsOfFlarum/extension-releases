@@ -2,7 +2,7 @@
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg) [![Latest Stable Version](https://img.shields.io/packagist/v/fof/extension-releases.svg)](https://packagist.org/packages/fof/extension-releases) [![Total Downloads](https://img.shields.io/packagist/dt/fof/extension-releases.svg)](https://packagist.org/packages/fof/extension-releases)
 
-A [Flarum](https://flarum.org) 2.0 extension that automatically posts release notifications to discussions when you publish a new GitHub or GitLab release.
+A [Flarum](https://flarum.org) 2.1 extension that automatically posts release notifications to discussions when you publish a new GitHub or GitLab release.
 
 ## Features
 
@@ -10,6 +10,7 @@ A [Flarum](https://flarum.org) 2.0 extension that automatically posts release no
 - 🔐 Secure webhook endpoint with Flarum API token authentication (Authorization header)
 - ✅ Full test coverage (unit and integration tests)
 - 🔧 Support for both GitHub Actions and GitLab CI/CD
+- 🤖 Records release posts as made through the API, so they show "via API" next to the author when **Show how posts were made** is on (Administration → Basics)
 - ✅ Auto-approves posts when flarum/approval is enabled
 - 📌 Keeps the latest release pinned when [fof/pinned-posts](https://github.com/FriendsOfFlarum/pinned-posts) is enabled
 
@@ -252,7 +253,7 @@ This extension creates posts directly (bypassing the API) and sets `is_approved 
 
 ## Development
 
-This extension is built for Flarum 2.0 and follows modern Flarum development practices.
+This extension is built for Flarum 2.1 and follows modern Flarum development practices.
 
 **File Structure:**
 ```
