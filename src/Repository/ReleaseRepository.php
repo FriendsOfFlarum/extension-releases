@@ -141,6 +141,16 @@ class ReleaseRepository
         return explode(self::NOTES_SEPARATOR, Unparser::unparse((string) $post->parsed_content), 2)[0];
     }
 
+    /**
+     * The release post the user already made for this release, if the discussion is visible to them.
+     */
+    public function existingReleasePost(User $user, int $discussionId, string $tagName, ?string $releaseUrl): ?CommentPost
+    {
+        $discussion = Discussion::query()->whereVisibleTo($user)->find($discussionId);
+
+        return $discussion ? $this->findReleasePost($user, $discussion, $tagName, $releaseUrl ?? '') : null;
+    }
+
     protected function findReleasePost(User $user, Discussion $discussion, string $tagName, string $releaseUrl): ?CommentPost
     {
         // The URL too, as two packages can share a discussion and a version number.
@@ -190,7 +200,7 @@ class ReleaseRepository
 
     /**
      * Replace platform usernames in content with forum mentions.
-     * Uses Flarum's @"displayname"#id format so mentions resolve correctly.
+     * Uses Flarum's @"name"#id format so mentions resolve correctly.
      */
     protected function replacePlatformUsernamesInContent(string $content): string
     {
@@ -202,26 +212,30 @@ class ReleaseRepository
         // Pre-fetch all mapped forum usernames in a single query
         $this->primeMentionCache(array_values($mappings));
 
-        // Replace longer usernames first to avoid partial matches (e.g. "im" inside "imorland")
-        uksort($mappings, fn (string $a, string $b) => strlen($b) <=> strlen($a));
-
+        /** @var array<string, string> $mentions lowercased platform username => mention */
+        $mentions = [];
         foreach ($mappings as $platform => $forum) {
             $platform = trim($platform);
-            $forum = trim($forum);
-            if ($platform === '' || $forum === '') {
-                continue;
+            $mention = $this->mentionCache[trim($forum)] ?? null;
+            if ($platform !== '' && $mention !== null) {
+                $mentions[mb_strtolower($platform)] ??= $mention;
             }
-            $mention = $this->mentionCache[$forum] ?? null;
-            if ($mention === null) {
-                continue;
-            }
-            $quoted = preg_quote($platform, '/');
-            // Left alone: URLs, longer names, email addresses, domains and references such as username/repo#12
-            $pattern = '/https?:\/\/\S+(*SKIP)(*FAIL)|(?<![@\w\/.-])@?' . $quoted . '(?![\w@-]|[\/.][\w.-])/ui';
-            $content = preg_replace($pattern, $mention, $content);
         }
 
-        return $content;
+        if (empty($mentions)) {
+            return $content;
+        }
+
+        // One pass, so the mentions it inserts are never searched again.
+        $names = array_keys($mentions);
+        usort($names, fn (string $a, string $b) => strlen($b) <=> strlen($a));
+        $alternation = implode('|', array_map(fn (string $name) => preg_quote($name, '/'), $names));
+
+        // Left alone: URLs, longer names, email addresses, domains and references such as username/repo#12
+        $pattern = '/https?:\/\/\S+(*SKIP)(*FAIL)|(?<![@\w\/.-])@?(' . $alternation . ')(?![\w@-]|[\/.][\w.-])/ui';
+
+        // PCRE's caseless matching can pair characters that mb_strtolower() leaves apart (ſ and s).
+        return preg_replace_callback($pattern, fn (array $match) => $mentions[mb_strtolower($match[1])] ?? $match[0], $content);
     }
 
     /**
@@ -241,8 +255,9 @@ class ReleaseRepository
         $users = $this->users->query()->whereIn('username', $uncached)->get();
 
         foreach ($users as $user) {
-            $displayName = str_replace(['"', '\\'], ['\\"', '\\\\'], $user->display_name ?? $user->username);
-            $this->mentionCache[$user->username] = '@"' . $displayName . '"#' . $user->id;
+            // The username, not the display name: flarum/mentions shows the user's display name
+            // in its place, and a username cannot contain anything that would end the mention.
+            $this->mentionCache[$user->username] = '@"' . $user->username . '"#' . $user->id;
         }
 
         // Mark not-found usernames as null so we don't query again
@@ -254,7 +269,7 @@ class ReleaseRepository
     }
 
     /**
-     * Format a forum username as a Flarum user mention (@"displayname"#id).
+     * Format a forum username as a Flarum user mention (@"username"#id).
      * Returns null if the user is not found.
      */
     protected function formatUserMention(string $forumUsername): ?string
@@ -299,7 +314,7 @@ class ReleaseRepository
 
     /**
      * Resolve the author to a forum mention if a mapping exists.
-     * Uses Flarum's @"displayname"#id format so mentions resolve correctly.
+     * Uses Flarum's @"name"#id format so mentions resolve correctly.
      */
     protected function resolveAuthorMention(string $platformUsername): string
     {

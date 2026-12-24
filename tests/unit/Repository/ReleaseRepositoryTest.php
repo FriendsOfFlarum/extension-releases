@@ -172,9 +172,9 @@ class ReleaseRepositoryTest extends TestCase
             'imorland'
         );
 
-        $this->assertStringContainsString('**Released by:** @"IanM"#1', $result);
-        $this->assertStringContainsString('Thanks to @"IanM"#1 for the fix', $result);
-        $this->assertStringContainsString('Also @"IanM"#1 contributed.', $result);
+        $this->assertStringContainsString('**Released by:** @"ianm"#1', $result);
+        $this->assertStringContainsString('Thanks to @"ianm"#1 for the fix', $result);
+        $this->assertStringContainsString('Also @"ianm"#1 contributed.', $result);
     }
 
     #[DataProvider('contentWithUsernames')]
@@ -195,17 +195,102 @@ class ReleaseRepositoryTest extends TestCase
         $this->assertSame($expected, $method->invoke($repository, $content));
     }
 
+    #[DataProvider('displayNames')]
+    public function test_mentions_carry_the_username_whatever_the_display_name(string $displayName): void
+    {
+        $settings = $this->createMock(\Flarum\Settings\SettingsRepositoryInterface::class);
+        $settings->method('get')->willReturn(json_encode([['platform' => 'imorland', 'forum' => 'ianm']]));
+
+        $repository = new ReleaseRepository(
+            $this->createMock(\Flarum\Extension\ExtensionManager::class),
+            $settings,
+            $this->mockUsersReturning([(object) ['id' => 1, 'username' => 'ianm', 'display_name' => $displayName]]),
+            $this->createMock(\Illuminate\Contracts\Events\Dispatcher::class)
+        );
+
+        $result = (new \ReflectionMethod($repository, 'formatReleaseContent'))
+            ->invoke($repository, 'Fixed by imorland.', 'v1.0.0', 'https://example.com', 'imorland');
+
+        $this->assertStringContainsString('**Released by:** @"ianm"#1', $result);
+        $this->assertStringContainsString('Fixed by @"ianm"#1.', $result);
+    }
+
+    public static function displayNames(): array
+    {
+        return [
+            'quotes'             => ['Ian "Dev" M'],
+            'mention terminator' => ['Ian"#2 and @"Admin"#g1'],
+            'line breaks'        => ["Ian\r\n\u{2028}M"],
+            'control character'  => ["Ian\"\x0B#2"],
+            'backtick'           => ['Ian` and @"Admin"#2'],
+            'replacement syntax' => ['$0 \\1 ${1}'],
+        ];
+    }
+
+    #[DataProvider('contentWithSeveralMappings')]
+    public function test_inserted_mentions_are_not_replaced_again(string $content, string $expected): void
+    {
+        $settings = $this->createMock(\Flarum\Settings\SettingsRepositoryInterface::class);
+        $settings->method('get')->willReturn(json_encode([
+            ['platform' => 'DavideIadeluca', 'forum' => 'dave'],
+            ['platform' => 'imorland', 'forum' => 'ianm'],
+            ['platform' => 'ianm', 'forum' => 'ianm'],
+            ['platform' => 'dave', 'forum' => 'ianm'],
+        ]));
+
+        $repository = new ReleaseRepository(
+            $this->createMock(\Flarum\Extension\ExtensionManager::class),
+            $settings,
+            $this->mockUsersReturning([
+                (object) ['id' => 1, 'username' => 'ianm', 'display_name' => 'x DavideIadeluca'],
+                (object) ['id' => 5, 'username' => 'dave', 'display_name' => 'Dave imorland'],
+            ]),
+            $this->createMock(\Illuminate\Contracts\Events\Dispatcher::class)
+        );
+
+        $method = new \ReflectionMethod($repository, 'replacePlatformUsernamesInContent');
+
+        $this->assertSame($expected, $method->invoke($repository, $content));
+    }
+
+    public function test_text_the_pattern_matches_but_no_mapping_names_is_kept(): void
+    {
+        $settings = $this->createMock(\Flarum\Settings\SettingsRepositoryInterface::class);
+        $settings->method('get')->willReturn(json_encode([['platform' => 'sam', 'forum' => 'ianm']]));
+
+        $repository = new ReleaseRepository(
+            $this->createMock(\Flarum\Extension\ExtensionManager::class),
+            $settings,
+            $this->mockUsersReturning([(object) ['id' => 1, 'username' => 'ianm']]),
+            $this->createMock(\Illuminate\Contracts\Events\Dispatcher::class)
+        );
+
+        $method = new \ReflectionMethod($repository, 'replacePlatformUsernamesInContent');
+
+        // PCRE's caseless matching takes "ſ" (long s) for "s"; mb_strtolower() does not.
+        $this->assertSame('by ſam and @"ianm"#1', $method->invoke($repository, 'by ſam and sam'));
+    }
+
+    public static function contentWithSeveralMappings(): array
+    {
+        return [
+            'two handles, one user'    => ['by @imorland and IanM', 'by @"ianm"#1 and @"ianm"#1'],
+            'forum name is a handle'   => ['by DavideIadeluca', 'by @"dave"#5'],
+            'each name replaced once'  => ['imorland, davideiadeluca, dave', '@"ianm"#1, @"dave"#5, @"ianm"#1'],
+        ];
+    }
+
     public static function contentWithUsernames(): array
     {
         return [
-            'mention'              => ['by @imorland in #1', 'by @"IanM"#1 in #1'],
-            'bare'                 => ['thanks imorland.', 'thanks @"IanM"#1.'],
+            'mention'              => ['by @imorland in #1', 'by @"ianm"#1 in #1'],
+            'bare'                 => ['thanks imorland.', 'thanks @"ianm"#1.'],
             'repository reference' => ['port of imorland/gravatar#12', 'port of imorland/gravatar#12'],
             'mentioned repository' => ['see @imorland/gravatar', 'see @imorland/gravatar'],
             'dotted repository'    => ['see imorland/.github#3', 'see imorland/.github#3'],
             'email address'        => ['<imorland@example.com>', '<imorland@example.com>'],
             'domain'               => ['imorland.github.io', 'imorland.github.io'],
-            'compare url'          => ['https://github.com/o/r/compare/2.x...imorland:fix by imorland', 'https://github.com/o/r/compare/2.x...imorland:fix by @"IanM"#1'],
+            'compare url'          => ['https://github.com/o/r/compare/2.x...imorland:fix by imorland', 'https://github.com/o/r/compare/2.x...imorland:fix by @"ianm"#1'],
             'url'                  => ['https://github.com/imorland/gravatar', 'https://github.com/imorland/gravatar'],
             'profile url'          => ['https://github.com/imorland', 'https://github.com/imorland'],
             'longer names'         => ['@imorland-bot and not-imorland', '@imorland-bot and not-imorland'],

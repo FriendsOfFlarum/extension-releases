@@ -101,30 +101,54 @@ jobs:
             FLARUM_VERSION=$(jq -r '.require["flarum/core"] // empty' composer.json)
           fi
 
-          echo "discussion_id=$DISCUSSION_ID" >> $GITHUB_OUTPUT
-          echo "flarum_url=$FLARUM_URL" >> $GITHUB_OUTPUT
-          echo "flarum_version=$FLARUM_VERSION" >> $GITHUB_OUTPUT
+          # One line each: a line break in a value would add outputs of its own.
+          {
+            echo "discussion_id=$DISCUSSION_ID"
+            echo "flarum_url=$FLARUM_URL"
+            echo "flarum_version=$FLARUM_VERSION"
+          } | tr -d '\r' > "$RUNNER_TEMP/flarum-outputs"
+          if [ "$(wc -l < "$RUNNER_TEMP/flarum-outputs")" -ne 3 ]; then
+            echo "Error: a value read from composer.json spans several lines"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/flarum-outputs" >> "$GITHUB_OUTPUT"
 
       - name: Send Release Notification to Flarum
+        # Values reach the script through the environment only, never as expressions inside
+        # it: a tag name or release text could otherwise run as shell code beside the token.
         env:
           CHANGELOG_INPUT: ${{ inputs.changelog }}
+          TAG_NAME: ${{ inputs.tag_name }}
+          RELEASE_URL: ${{ inputs.release_url }}
+          AUTHOR: ${{ inputs.author }}
+          DISCUSSION_ID: ${{ steps.flarum.outputs.discussion_id }}
+          FLARUM_URL: ${{ steps.flarum.outputs.flarum_url }}
+          FLARUM_VERSION: ${{ steps.flarum.outputs.flarum_version }}
+          FLARUM_API_TOKEN: ${{ secrets.flarum_api_token }}
         run: |
           CHANGELOG_JSON=$(printf '%s' "$CHANGELOG_INPUT" | jq -R -s .)
           BODY=$(jq -n \
-            --arg discussion_id '${{ steps.flarum.outputs.discussion_id }}' \
+            --arg discussion_id "$DISCUSSION_ID" \
             --argjson changelog "$CHANGELOG_JSON" \
-            --arg tag_name '${{ inputs.tag_name }}' \
-            --arg release_url '${{ inputs.release_url }}' \
-            --arg author '${{ inputs.author }}' \
-            --arg flarum_version '${{ steps.flarum.outputs.flarum_version }}' \
+            --arg tag_name "$TAG_NAME" \
+            --arg release_url "$RELEASE_URL" \
+            --arg author "$AUTHOR" \
+            --arg flarum_version "$FLARUM_VERSION" \
             '{discussion_id: ($discussion_id | tonumber), changelog: $changelog, tag_name: $tag_name, release_url: $release_url, author: $author, flarum_version: $flarum_version}')
 
-          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST ${{ steps.flarum.outputs.flarum_url }}/api/fof/releases/webhook \
-            -H "Content-Type: application/json" \
-            -H "Authorization: Token ${{ secrets.flarum_api_token }}" \
-            -d "$BODY")
+          # The forum makes a user wait a few seconds between posts and answers 429 meanwhile.
+          for ATTEMPT in $(seq 1 12); do
+            RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "$FLARUM_URL/api/fof/releases/webhook" \
+              -H "Content-Type: application/json" \
+              -H "Authorization: Token $FLARUM_API_TOKEN" \
+              -d "$BODY")
 
-          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+            HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+            [ "$HTTP_CODE" != "429" ] && break
+            echo "The forum asked to wait before posting again, retrying in 11 seconds ($ATTEMPT/12)"
+            sleep 11
+          done
+
           RESPONSE_BODY=$(echo "$RESPONSE" | sed '$d')
 
           echo "Response body: $RESPONSE_BODY"
@@ -150,4 +174,5 @@ jobs:
           echo "  - composer.json has 'support.forum' field with valid Flarum discussion URL"
           echo "  - The discussion exists and is not deleted"
           echo "  - The API token user has permission to post in the discussion"
+          echo "  - HTTP 429: give the API token user \"Reply multiple times without waiting\", or use an API key"
           echo "  - The FoF Extension Releases extension is installed and enabled"

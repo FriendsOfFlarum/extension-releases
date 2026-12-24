@@ -13,6 +13,7 @@ namespace FoF\Releases;
 
 use Flarum\Extend;
 use FoF\Releases\Api\Controller\ReceiveWebhookController;
+use FoF\Releases\Api\WebhookThrottler;
 
 return [
     (new Extend\Settings())
@@ -33,5 +34,8 @@ return [
     // Register API webhook endpoint
     (new Extend\Routes('api'))
         ->post('/fof/releases/webhook', 'releases.webhook', ReceiveWebhookController::class),
+
+    (new Extend\ThrottleApi())
+        ->set('fof-releases.webhook', WebhookThrottler::class),
 
 ];
