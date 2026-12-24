@@ -218,7 +218,7 @@ class ReleaseRepository
             $quoted = preg_quote($platform, '/');
             // Left alone: URLs, longer names, email addresses, domains and references such as username/repo#12
             $pattern = '/https?:\/\/\S+(*SKIP)(*FAIL)|(?<![@\w\/.-])@?' . $quoted . '(?![\w@-]|[\/.][\w.-])/ui';
-            $content = preg_replace($pattern, $mention, $content);
+            $content = preg_replace_callback($pattern, fn () => $mention, $content);
         }
 
         return $content;
@@ -241,8 +241,7 @@ class ReleaseRepository
         $users = $this->users->query()->whereIn('username', $uncached)->get();
 
         foreach ($users as $user) {
-            $displayName = str_replace(['"', '\\'], ['\\"', '\\\\'], $user->display_name ?? $user->username);
-            $this->mentionCache[$user->username] = '@"' . $displayName . '"#' . $user->id;
+            $this->mentionCache[$user->username] = '@"' . $this->cleanDisplayName($user->display_name ?? $user->username) . '"#' . $user->id;
         }
 
         // Mark not-found usernames as null so we don't query again
@@ -251,6 +250,15 @@ class ReleaseRepository
                 $this->mentionCache[$username] = null;
             }
         }
+    }
+
+    /**
+     * Make a display name safe inside @"…"#id, as flarum/mentions does: the mention
+     * ends at the first `"#` followed by an ID, and cannot span lines.
+     */
+    protected function cleanDisplayName(string $displayName): string
+    {
+        return preg_replace(['/[\r\n\x{2028}\x{2029}]+/u', '/"#[a-z]{0,3}[0-9]+/'], [' ', '_'], $displayName);
     }
 
     /**

@@ -195,6 +195,37 @@ class ReleaseRepositoryTest extends TestCase
         $this->assertSame($expected, $method->invoke($repository, $content));
     }
 
+    #[DataProvider('displayNames')]
+    public function test_display_names_cannot_end_the_mention_early(string $displayName, string $expected): void
+    {
+        $settings = $this->createMock(\Flarum\Settings\SettingsRepositoryInterface::class);
+        $settings->method('get')->willReturn(json_encode([['platform' => 'imorland', 'forum' => 'ianm']]));
+
+        $repository = new ReleaseRepository(
+            $this->createMock(\Flarum\Extension\ExtensionManager::class),
+            $settings,
+            $this->mockUsersReturning([(object) ['id' => 1, 'username' => 'ianm', 'display_name' => $displayName]]),
+            $this->createMock(\Illuminate\Contracts\Events\Dispatcher::class)
+        );
+
+        $result = (new \ReflectionMethod($repository, 'formatReleaseContent'))
+            ->invoke($repository, 'Fixed by imorland.', 'v1.0.0', 'https://example.com', 'imorland');
+
+        $this->assertStringContainsString("**Released by:** $expected", $result);
+        $this->assertStringContainsString("Fixed by $expected.", $result);
+    }
+
+    public static function displayNames(): array
+    {
+        return [
+            'quotes'             => ['Ian "Dev" M', '@"Ian "Dev" M"#1'],
+            'mention terminator' => ['Ian"#2 and @"Admin"#g1', '@"Ian_ and @"Admin_"#1'],
+            'line breaks'        => ["Ian\r\n\u{2028}M", '@"Ian M"#1'],
+            'backslash'          => ['Ian\\M', '@"Ian\\M"#1'],
+            'replacement syntax' => ['$0 \\1 ${1}', '@"$0 \\1 ${1}"#1'],
+        ];
+    }
+
     public static function contentWithUsernames(): array
     {
         return [
