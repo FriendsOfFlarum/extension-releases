@@ -1,0 +1,95 @@
+<?php
+
+/*
+ * This file is part of fof/extension-releases.
+ *
+ * Copyright (c) 2026 IanM.
+ *
+ * For the full copyright and license information, please view the LICENSE.md
+ * file that was distributed with this source code.
+ */
+
+namespace FoF\Releases\Tests\Integration\Api;
+
+use Carbon\Carbon;
+use Flarum\Testing\integration\RetrievesAuthorizedUsers;
+use Flarum\Testing\integration\TestCase;
+use PHPUnit\Framework\Attributes\Test;
+use Psr\Http\Message\ServerRequestInterface;
+
+class ThrottleWebhookTest extends TestCase
+{
+    use RetrievesAuthorizedUsers;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->extension('fof-extension-releases');
+
+        $this->prepareDatabase([
+            'users' => [
+                $this->normalUser(),
+            ],
+            'discussions' => [
+                ['id' => 1, 'title' => 'Test Discussion', 'slug' => '1-test-discussion', 'created_at' => Carbon::now()->subDay(), 'user_id' => 1, 'first_post_id' => 1, 'comment_count' => 1, 'last_posted_at' => Carbon::now()->subDay(), 'last_posted_user_id' => 1, 'last_post_number' => 1],
+            ],
+            'posts' => [
+                ['id' => 1, 'discussion_id' => 1, 'number' => 1, 'created_at' => Carbon::now()->subDay(), 'user_id' => 1, 'type' => 'comment', 'content' => '<t><p>First post content</p></t>'],
+            ],
+            'group_permission' => [
+                ['group_id' => 3, 'permission' => 'fof-releases.publishReleaseUpdates'],
+            ],
+            'access_tokens' => [
+                ['token' => 'release-bot-token', 'user_id' => 2, 'type' => 'developer', 'created_at' => Carbon::now(), 'last_activity_at' => Carbon::now()],
+            ],
+            'api_keys' => [
+                ['key' => 'release-bot-key', 'user_id' => 2, 'created_at' => Carbon::now()],
+            ],
+        ]);
+    }
+
+    #[Test]
+    public function a_second_release_straight_after_the_first_is_throttled(): void
+    {
+        $this->assertEquals(201, $this->send($this->release('v1.0.0', 'Token release-bot-token'))->getStatusCode());
+        $this->assertEquals(429, $this->send($this->release('v1.0.1', 'Token release-bot-token'))->getStatusCode());
+    }
+
+    #[Test]
+    public function a_recent_post_elsewhere_also_throttles_the_webhook(): void
+    {
+        $this->database()->table('posts')->insert([
+            'id' => 2, 'discussion_id' => 1, 'number' => 2, 'created_at' => Carbon::now(), 'user_id' => 2, 'type' => 'comment', 'content' => '<t><p>Just posted</p></t>',
+        ]);
+
+        $this->assertEquals(429, $this->send($this->release('v1.0.0', 'Token release-bot-token'))->getStatusCode());
+    }
+
+    #[Test]
+    public function users_who_may_post_without_throttle_are_not_throttled(): void
+    {
+        $this->database()->table('group_permission')->insert(['group_id' => 3, 'permission' => 'postWithoutThrottle']);
+
+        $this->assertEquals(201, $this->send($this->release('v1.0.0', 'Token release-bot-token'))->getStatusCode());
+        $this->assertEquals(201, $this->send($this->release('v1.0.1', 'Token release-bot-token'))->getStatusCode());
+    }
+
+    #[Test]
+    public function api_keys_are_not_throttled(): void
+    {
+        $this->assertEquals(201, $this->send($this->release('v1.0.0', 'Token release-bot-key'))->getStatusCode());
+        $this->assertEquals(201, $this->send($this->release('v1.0.1', 'Token release-bot-key'))->getStatusCode());
+    }
+
+    private function release(string $tagName, string $authorization): ServerRequestInterface
+    {
+        return $this->request('POST', '/api/fof/releases/webhook', [
+            'json' => [
+                'discussion_id' => 1,
+                'changelog' => 'Test changelog content',
+                'tag_name' => $tagName,
+            ],
+        ])->withHeader('Authorization', $authorization);
+    }
+}

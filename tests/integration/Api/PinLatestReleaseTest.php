@@ -42,6 +42,7 @@ class PinLatestReleaseTest extends TestCase
             'group_permission' => [
                 ['group_id' => 3, 'permission' => 'fof-releases.publishReleaseUpdates'],
                 ['group_id' => 3, 'permission' => 'discussion.pinPosts'],
+                ['group_id' => 3, 'permission' => 'postWithoutThrottle'],
             ],
         ]);
     }
