@@ -217,6 +217,26 @@ class ReceiveWebhookTest extends TestCase
     }
 
     #[Test]
+    #[TestWith(['tag_name', 2])]
+    #[TestWith(['tag_name', ['v1.0.0']])]
+    #[TestWith(['release_url', 1])]
+    #[TestWith(['changelog', ['notes']])]
+    #[TestWith(['author', true])]
+    #[TestWith(['flarum_version', 2.1])]
+    #[TestWith(['discussion_id', 'one'])]
+    public function webhook_rejects_fields_of_the_wrong_type(string $field, mixed $value): void
+    {
+        $response = $this->send(
+            $this->request('POST', '/api/fof/releases/webhook', [
+                'authenticatedAs' => 2,
+                'json' => array_merge(['discussion_id' => 1, 'tag_name' => 'v1.0.0'], [$field => $value]),
+            ])
+        );
+
+        $this->assertEquals(422, $response->getStatusCode());
+    }
+
+    #[Test]
     public function webhook_returns_403_when_user_lacks_publish_permission(): void
     {
         $this->database()->table('group_permission')

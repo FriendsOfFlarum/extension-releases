@@ -119,13 +119,19 @@ jobs:
             --arg flarum_version '${{ steps.flarum.outputs.flarum_version }}' \
             '{discussion_id: ($discussion_id | tonumber), changelog: $changelog, tag_name: $tag_name, release_url: $release_url, author: $author, flarum_version: $flarum_version}')
 
-          # Retries a 429: the forum makes a user wait a few seconds between posts.
-          RESPONSE=$(curl -s --retry 5 --retry-delay 11 -w "\n%{http_code}" -X POST ${{ steps.flarum.outputs.flarum_url }}/api/fof/releases/webhook \
-            -H "Content-Type: application/json" \
-            -H "Authorization: Token ${{ secrets.flarum_api_token }}" \
-            -d "$BODY")
+          # The forum makes a user wait a few seconds between posts and answers 429 meanwhile.
+          for ATTEMPT in $(seq 1 12); do
+            RESPONSE=$(curl -s -w "\n%{http_code}" -X POST ${{ steps.flarum.outputs.flarum_url }}/api/fof/releases/webhook \
+              -H "Content-Type: application/json" \
+              -H "Authorization: Token ${{ secrets.flarum_api_token }}" \
+              -d "$BODY")
 
-          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+            HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+            [ "$HTTP_CODE" != "429" ] && break
+            echo "The forum asked to wait before posting again, retrying in 11 seconds ($ATTEMPT/12)"
+            sleep 11
+          done
+
           RESPONSE_BODY=$(echo "$RESPONSE" | sed '$d')
 
           echo "Response body: $RESPONSE_BODY"

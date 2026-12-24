@@ -53,22 +53,27 @@ notify-flarum-on-release:
       # Get release description from git tag
       TAG_MESSAGE=$(git tag -l --format='%(contents)' $CI_COMMIT_TAG)
 
-      # Send webhook to Flarum (use Authorization header for API token).
-      # Retries a 429: the forum makes a user wait a few seconds between posts.
-      RESPONSE=$(curl -s --retry 5 --retry-delay 11 -w "\n%{http_code}" -X POST ${FLARUM_URL}/api/fof/releases/webhook \
-        -H "Content-Type: application/json" \
-        -H "Authorization: Token ${FLARUM_EXTENSION_UPDATES_API_TOKEN}" \
-        -d "{
-          \"discussion_id\": ${DISCUSSION_ID},
-          \"changelog\": $(echo "${TAG_MESSAGE}" | jq -R -s .),
-          \"tag_name\": \"${CI_COMMIT_TAG}\",
-          \"release_url\": \"${CI_PROJECT_URL}/-/releases/${CI_COMMIT_TAG}\",
-          \"author\": \"${GITLAB_USER_LOGIN}\",
-          \"flarum_version\": $(jq -c '.require["flarum/core"] // ""' composer.json)
-        }")
+      # Send webhook to Flarum (use Authorization header for API token)
+      # The forum makes a user wait a few seconds between posts and answers 429 meanwhile.
+      for ATTEMPT in $(seq 1 12); do
+        RESPONSE=$(curl -s -w "\n%{http_code}" -X POST ${FLARUM_URL}/api/fof/releases/webhook \
+          -H "Content-Type: application/json" \
+          -H "Authorization: Token ${FLARUM_EXTENSION_UPDATES_API_TOKEN}" \
+          -d "{
+            \"discussion_id\": ${DISCUSSION_ID},
+            \"changelog\": $(echo "${TAG_MESSAGE}" | jq -R -s .),
+            \"tag_name\": \"${CI_COMMIT_TAG}\",
+            \"release_url\": \"${CI_PROJECT_URL}/-/releases/${CI_COMMIT_TAG}\",
+            \"author\": \"${GITLAB_USER_LOGIN}\",
+            \"flarum_version\": $(jq -c '.require["flarum/core"] // ""' composer.json)
+          }")
 
-      # Extract status code
-      HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+        HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+        [ "$HTTP_CODE" != "429" ] && break
+        echo "The forum asked to wait before posting again, retrying in 11 seconds ($ATTEMPT/12)"
+        sleep 11
+      done
+
       BODY=$(echo "$RESPONSE" | sed '$d')
 
       echo "Response body: $BODY"
@@ -87,6 +92,7 @@ notify-flarum-on-release:
         echo "  - composer.json has 'support.forum' field with valid Flarum discussion URL"
         echo "  - The discussion exists and is not deleted"
         echo "  - The API token user has permission to post in the discussion"
+        echo "  - HTTP 429: give the API token user \"Reply multiple times without waiting\", or use an API key"
         echo "  - The FoF Extension Releases extension is installed and enabled"
         exit 1
       fi

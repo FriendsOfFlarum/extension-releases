@@ -11,11 +11,10 @@
 
 namespace FoF\Releases\Api\Controller;
 
-use Flarum\Foundation\ValidationException;
 use Flarum\Http\RequestUtil;
+use FoF\Releases\Api\ReleasePayload;
 use FoF\Releases\Pin\LatestReleasePinner;
 use FoF\Releases\Repository\ReleaseRepository;
-use Illuminate\Support\Arr;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -34,29 +33,16 @@ class ReceiveWebhookController implements RequestHandlerInterface
         $actor = RequestUtil::getActor($request);
         $actor->assertCan('fof-releases.publishReleaseUpdates');
 
-        $body = $request->getParsedBody() ?? [];
-
-        $discussionId = Arr::get($body, 'discussion_id');
-        $changelog = Arr::get($body, 'changelog');
-        $tagName = Arr::get($body, 'tag_name');
-        $releaseUrl = Arr::get($body, 'release_url');
-        $author = Arr::get($body, 'author');
-        $flarumVersion = Arr::get($body, 'flarum_version');
-
-        if (!$discussionId || !$tagName) {
-            throw new ValidationException([
-                'message' => 'Missing required fields: discussion_id or tag_name.'
-            ]);
-        }
+        $release = ReleasePayload::fromBody($request->getParsedBody());
 
         $post = $this->releases->createReleasePost(
             $actor,
-            (int) $discussionId,
-            $changelog,
-            $tagName,
-            $releaseUrl,
-            $author,
-            $flarumVersion,
+            $release->discussionId,
+            $release->changelog,
+            $release->tagName,
+            $release->releaseUrl,
+            $release->author,
+            $release->flarumVersion,
             $request
         );
 

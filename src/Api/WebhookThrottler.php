@@ -11,10 +11,10 @@
 
 namespace FoF\Releases\Api;
 
+use Flarum\Foundation\ValidationException;
 use Flarum\Http\RequestUtil;
 use FoF\Releases\Repository\ReleaseRepository;
 use Illuminate\Contracts\Container\Container;
-use Illuminate\Support\Arr;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
@@ -35,6 +35,11 @@ class WebhookThrottler
             return null;
         }
 
+        // Left to the controller, which refuses them before doing any work.
+        if (! RequestUtil::getActor($request)->can('fof-releases.publishReleaseUpdates')) {
+            return null;
+        }
+
         // Resolved here rather than injected: this throttler is itself one of them.
         $postTimeout = $this->container->make('flarum.api.throttlers')['postTimeout'] ?? null;
 
@@ -42,7 +47,9 @@ class WebhookThrottler
             return null;
         }
 
-        $throttle = $postTimeout($request->withAttribute('routeName', 'posts.create'));
+        // A variable, as throttlers registered by class take their arguments by reference.
+        $asPostCreation = $request->withAttribute('routeName', 'posts.create');
+        $throttle = $postTimeout($asPostCreation);
 
         if ($throttle === true && $this->isRepeat($request)) {
             return null;
@@ -52,25 +59,21 @@ class WebhookThrottler
     }
 
     /**
-     * Whether the request is for a release already posted, which only returns that post.
+     * Whether the release was already posted, so the request creates no new post.
      */
     protected function isRepeat(ServerRequestInterface $request): bool
     {
-        $body = (array) $request->getParsedBody();
-        $discussionId = Arr::get($body, 'discussion_id');
-        $tagName = Arr::get($body, 'tag_name');
-
-        if (! is_numeric($discussionId) || ! is_string($tagName) || $tagName === '') {
+        try {
+            $release = ReleasePayload::fromBody($request->getParsedBody());
+        } catch (ValidationException) {
             return false;
         }
 
-        $releaseUrl = Arr::get($body, 'release_url');
-
         return $this->releases->existingReleasePost(
             RequestUtil::getActor($request),
-            (int) $discussionId,
-            $tagName,
-            is_string($releaseUrl) ? $releaseUrl : null
+            $release->discussionId,
+            $release->tagName,
+            $release->releaseUrl
         ) !== null;
     }
 }

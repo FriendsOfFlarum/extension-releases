@@ -253,6 +253,24 @@ class ReleaseRepositoryTest extends TestCase
         $this->assertSame($expected, $method->invoke($repository, $content));
     }
 
+    public function test_text_the_pattern_matches_but_no_mapping_names_is_kept(): void
+    {
+        $settings = $this->createMock(\Flarum\Settings\SettingsRepositoryInterface::class);
+        $settings->method('get')->willReturn(json_encode([['platform' => 'sam', 'forum' => 'ianm']]));
+
+        $repository = new ReleaseRepository(
+            $this->createMock(\Flarum\Extension\ExtensionManager::class),
+            $settings,
+            $this->mockUsersReturning([(object) ['id' => 1, 'username' => 'ianm']]),
+            $this->createMock(\Illuminate\Contracts\Events\Dispatcher::class)
+        );
+
+        $method = new \ReflectionMethod($repository, 'replacePlatformUsernamesInContent');
+
+        // PCRE's caseless matching takes "ſ" (long s) for "s"; mb_strtolower() does not.
+        $this->assertSame('by ſam and @"ianm"#1', $method->invoke($repository, 'by ſam and sam'));
+    }
+
     public static function contentWithSeveralMappings(): array
     {
         return [

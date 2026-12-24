@@ -226,8 +226,7 @@ class ReleaseRepository
             return $content;
         }
 
-        // Longer names first, so "im" doesn't match inside "imorland". One pass, so the
-        // mentions it inserts are never searched again.
+        // One pass, so the mentions it inserts are never searched again.
         $names = array_keys($mentions);
         usort($names, fn (string $a, string $b) => strlen($b) <=> strlen($a));
         $alternation = implode('|', array_map(fn (string $name) => preg_quote($name, '/'), $names));
@@ -235,7 +234,8 @@ class ReleaseRepository
         // Left alone: URLs, longer names, email addresses, domains and references such as username/repo#12
         $pattern = '/https?:\/\/\S+(*SKIP)(*FAIL)|(?<![@\w\/.-])@?(' . $alternation . ')(?![\w@-]|[\/.][\w.-])/ui';
 
-        return preg_replace_callback($pattern, fn (array $match) => $mentions[mb_strtolower($match[1])], $content);
+        // PCRE's caseless matching can pair characters that mb_strtolower() leaves apart (ſ and s).
+        return preg_replace_callback($pattern, fn (array $match) => $mentions[mb_strtolower($match[1])] ?? $match[0], $content);
     }
 
     /**

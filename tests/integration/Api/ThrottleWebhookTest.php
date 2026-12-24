@@ -34,9 +34,11 @@ class ThrottleWebhookTest extends TestCase
             ],
             'discussions' => [
                 ['id' => 1, 'title' => 'Test Discussion', 'slug' => '1-test-discussion', 'created_at' => Carbon::now()->subDay(), 'user_id' => 1, 'first_post_id' => 1, 'comment_count' => 1, 'last_posted_at' => Carbon::now()->subDay(), 'last_posted_user_id' => 1, 'last_post_number' => 1],
+                ['id' => 2, 'title' => 'Other Discussion', 'slug' => '2-other-discussion', 'created_at' => Carbon::now()->subDay(), 'user_id' => 1, 'first_post_id' => 2, 'comment_count' => 1, 'last_posted_at' => Carbon::now()->subDay(), 'last_posted_user_id' => 1, 'last_post_number' => 1],
             ],
             'posts' => [
                 ['id' => 1, 'discussion_id' => 1, 'number' => 1, 'created_at' => Carbon::now()->subDay(), 'user_id' => 1, 'type' => 'comment', 'content' => '<t><p>First post content</p></t>'],
+                ['id' => 2, 'discussion_id' => 2, 'number' => 1, 'created_at' => Carbon::now()->subDay(), 'user_id' => 1, 'type' => 'comment', 'content' => '<t><p>Other first post</p></t>'],
             ],
             'group_permission' => [
                 ['group_id' => 3, 'permission' => 'fof-releases.publishReleaseUpdates'],
@@ -61,7 +63,7 @@ class ThrottleWebhookTest extends TestCase
     public function a_recent_post_elsewhere_also_throttles_the_webhook(): void
     {
         $this->database()->table('posts')->insert([
-            'id' => 2, 'discussion_id' => 1, 'number' => 2, 'created_at' => Carbon::now(), 'user_id' => 2, 'type' => 'comment', 'content' => '<t><p>Just posted</p></t>',
+            'id' => 3, 'discussion_id' => 2, 'number' => 2, 'created_at' => Carbon::now(), 'user_id' => 2, 'type' => 'comment', 'content' => '<t><p>Just posted</p></t>',
         ]);
 
         $this->assertEquals(429, $this->send($this->release('v1.0.0', 'Token release-bot-token'))->getStatusCode());
@@ -91,6 +93,25 @@ class ThrottleWebhookTest extends TestCase
     }
 
     #[Test]
+    public function users_who_may_not_publish_are_refused_rather_than_throttled(): void
+    {
+        $this->database()->table('group_permission')->where('permission', 'fof-releases.publishReleaseUpdates')->delete();
+        $this->database()->table('posts')->insert([
+            'id' => 3, 'discussion_id' => 2, 'number' => 2, 'created_at' => Carbon::now(), 'user_id' => 2, 'type' => 'comment', 'content' => '<t><p>Just posted</p></t>',
+        ]);
+
+        $this->assertEquals(403, $this->send($this->release('v1.0.0', 'Token release-bot-token'))->getStatusCode());
+    }
+
+    #[Test]
+    public function the_forum_s_own_post_timeout_throttler_is_used(): void
+    {
+        $this->extend((new Extend\ThrottleApi())->set('postTimeout', AlwaysThrottle::class));
+
+        $this->assertEquals(429, $this->send($this->release('v1.0.0', 'Token release-bot-token'))->getStatusCode());
+    }
+
+    #[Test]
     public function users_who_may_post_without_throttle_are_not_throttled(): void
     {
         $this->database()->table('group_permission')->insert(['group_id' => 3, 'permission' => 'postWithoutThrottle']);
@@ -115,5 +136,13 @@ class ThrottleWebhookTest extends TestCase
                 'tag_name' => $tagName,
             ],
         ])->withHeader('Authorization', $authorization);
+    }
+}
+
+class AlwaysThrottle
+{
+    public function __invoke(ServerRequestInterface $request): ?bool
+    {
+        return $request->getAttribute('routeName') === 'posts.create' ? true : null;
     }
 }
